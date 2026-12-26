@@ -646,3 +646,36 @@ summary {
     pointer-events: none;
   }
 }
+.auth {
+  grid-column: 1/-1;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: #f6f6f7;
+  padding: 18px;
+}
+.auth form {
+  width: min(390px, 100%);
+  padding: 36px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: white;
+  box-shadow: 0 16px 64px #10101708;
+}
+.auth .brand {
+  margin: 0 0 32px;
+}
+.auth button {
+  margin: 10px 0 0;
+  width: 100%;
+  min-height: 42px;
+}
+.auth input {
+  min-height: 44px;
+}
+.dark .auth {
+  background: #101012;
+}
+.dark .auth form {
+  background: #1b1b1d;
+}
