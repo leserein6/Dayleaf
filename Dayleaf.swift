@@ -14,7 +14,7 @@ struct Item: Codable, Identifiable {
     var Time = ""
     var Category = 0
     var Status = 0
-    var id: Int64 { ID }
+    var id: Int64 { self.ID }
 }
 struct Snapshot: Decodable {
     let tasks: [Item]
