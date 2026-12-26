@@ -13,4 +13,7 @@ grep '^INVITE_CODE=' .env
 site=$(sed -n 's/^PUBLIC_ORIGIN=//p' .env)
 site=${PUBLIC_ORIGIN:-${site:-http://127.0.0.1:17363}}
 echo "$site"
-if [ "$(uname)" = Darwin ]; then open "$site"; fi
+if [ "$(uname)" = Darwin ]; then
+  sh build-mac.sh
+  open build/Dayleaf.app
+fi
