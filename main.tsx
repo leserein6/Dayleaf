@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./style.css";
 type Task = {
   ID: number;
+  Version?: number;
   Title: string;
   Date: string;
   Time: string;
@@ -67,18 +68,139 @@ async function api(
 ) {
   const r = await fetch("/api/" + path, {
     method,
-    headers: { "X-Dayleaf": "1", "Content-Type": "application/json" },
+    headers: {
+      "X-Dayleaf": "1",
+      "X-Account": String(activeID),
+      "Content-Type": "application/json",
+    },
     body: JSON.stringify(body),
   });
-  if (!r.ok)
-    throw Error(
-      path === "parse"
-        ? "解析失败，请检查密钥、模型和网络。"
-        : "操作失败，请检查日期或重新启动 Dayleaf。",
-    );
+  if (!r.ok) {
+    if (r.status === 401 && activeID)
+      window.dispatchEvent(new Event("expired"));
+    const msgs: Record<number, string> = {
+      400: "请检查输入。密码需 10–72 字节，用户名需 3–32 位字母、数字或下划线。",
+      401: "账号或密码错误，或登录已过期。",
+      403: "邀请码无效或访问地址与服务配置不符。",
+      409:
+        path === "register"
+          ? "用户名已存在。"
+          : path === "import"
+            ? "该账号已导入过旧版数据。"
+            : "任务已变化，请关闭编辑框并刷新后重试。",
+      429: "操作太频繁，请稍后再试。",
+      502: "解析失败，请检查 DeepSeek 配置。",
+    };
+    throw Error(msgs[r.status] || "服务暂不可用，请检查网络与数据库。");
+  }
   return r.status === 204 ? null : r.json();
 }
-function App() {
+type Account = { ID: number; Name: string };
+let activeID = 0;
+function Session() {
+  const [user, setUser] = useState<Account | null | undefined>(),
+    [register, mode] = useState(false),
+    [error, report] = useState(""),
+    [busy, setBusy] = useState(false);
+  function login(account: Account | null) {
+    activeID = account?.ID ?? 0;
+    setUser(account);
+  }
+  useEffect(() => {
+    document.body.classList.toggle("dark", localStorage.theme === "dark");
+    const expire = () => login(null);
+    window.addEventListener("expired", expire);
+    api("me")
+      .then(login)
+      .catch(() => login(null));
+    return () => window.removeEventListener("expired", expire);
+  }, []);
+  if (user) return <App key={user.ID} user={user} logout={() => login(null)} />;
+  if (user === undefined) return <div className="auth">正在读取账号…</div>;
+  return (
+    <div className="auth">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const values = Object.fromEntries(new FormData(e.currentTarget));
+          setBusy(true);
+          report("");
+          try {
+            login(await api(register ? "register" : "login", values));
+          } catch (e) {
+            report((e as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <div className="brand">
+          <b>{icon("cal")}</b>Dayleaf
+        </div>
+        <h2>{register ? "创建账号" : "登录日序"}</h2>
+        <p className="muted">
+          {register
+            ? "使用启动时生成的邀请码注册。"
+            : "登录后查看你的日历、待办和任务看板。"}
+        </p>
+        <label>
+          用户名
+          <input
+            autoComplete="username"
+            name="Username"
+            required
+            pattern="[a-zA-Z0-9_]{3,32}"
+            placeholder="3–32 位字母、数字或下划线"
+          />
+        </label>
+        <label>
+          密码
+          <input
+            name="Password"
+            type="password"
+            autoComplete={register ? "new-password" : "current-password"}
+            minLength={10}
+            maxLength={72}
+            required
+            placeholder="至少 10 个字符"
+          />
+        </label>
+        {register && (
+          <label>
+            邀请码
+            <input
+              name="Invite"
+              required
+              autoComplete="off"
+              placeholder="见首次启动终端"
+            />
+          </label>
+        )}
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <button className="add" disabled={busy}>
+          {busy ? "请稍候…" : register ? "注册并登录" : "登录"}
+        </button>
+        <button
+          type="button"
+          className="muted"
+          disabled={busy}
+          onClick={() => {
+            mode(!register);
+            report("");
+          }}
+        >
+          {register ? "已有账号？登录" : "首次使用？创建账号"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function App({ user, logout }: { user: Account; logout: () => void }) {
   const [sel, select] = useState(today),
     [mini, setMini] = useState(today),
     [view, setView] = useState(0),
@@ -90,8 +212,7 @@ function App() {
     [err, error] = useState(""),
     [ai, enable] = useState(false),
     [busy, wait] = useState(false),
-    [prompt, ask] = useState<string | null>(null),
-    [closed, close] = useState(false);
+    [prompt, ask] = useState<string | null>(null);
   function go(d: string, v = view) {
     select(d);
     setMini(d);
@@ -114,7 +235,17 @@ function App() {
     enable(r.ai);
   }
   useEffect(() => {
-    load().catch(() => error("无法读取日程，请重新打开 Dayleaf。"));
+    const sync = () => {
+      if (!document.hidden)
+        load().catch(() => error("无法同步日程，请检查网络。"));
+    };
+    sync();
+    const timer = setInterval(sync, 15000);
+    window.addEventListener("focus", sync);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", sync);
+    };
   }, []);
   useEffect(() => {
     document.body.classList.toggle("dark", dark);
@@ -134,7 +265,12 @@ function App() {
   }
   function save(t: Task, remove = false) {
     run(async () => {
-      if (remove) await api("tasks/" + t.ID, undefined, "DELETE");
+      if (remove)
+        await api(
+          "tasks/" + t.ID + "?version=" + t.Version,
+          undefined,
+          "DELETE",
+        );
       else await api("tasks", t);
       edit(null);
       if (!remove) {
@@ -280,7 +416,7 @@ function App() {
     edit(null);
     error("");
   };
-  if (closed) return <section>Dayleaf 已退出，可以关闭此标签页。</section>;
+
   return (
     <>
       <aside className={menu ? "open" : ""}>
@@ -290,6 +426,9 @@ function App() {
             {icon("x")}
           </button>
         </div>
+        <small style={{ overflowWrap: "anywhere", marginLeft: 10 }}>
+          {user.Name}
+        </small>
         <button className={view < 2 ? "on" : ""} onClick={() => go(sel, 0)}>
           {icon("cal")}日历
         </button>
@@ -340,6 +479,40 @@ function App() {
         >
           {icon("clock")}DeepSeek 录入
         </button>
+        <input
+          type="file"
+          hidden
+          id="legacy"
+          accept=".json"
+          onChange={(e) => {
+            const f = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            if (!f) return;
+            show(false);
+            run(async () => {
+              if (f.size > 8 * 1024 * 1024) throw Error("文件超过 8 MB");
+              const rows = JSON.parse(await f.text());
+              if (!Array.isArray(rows) || !rows.length || rows.length > 10000)
+                throw Error("请使用旧版导出的 JSON，包含 1 至 10000 项。");
+              if (
+                confirm(
+                  "向账号 " +
+                    user.Name +
+                    " 追加 " +
+                    rows.length +
+                    " 条任务？每个账号只能导入一次。",
+                )
+              ) {
+                await api("import", rows);
+                await load();
+                alert("已导入 " + rows.length + " 条任务。");
+              }
+            });
+          }}
+        />
+        <button onClick={() => document.getElementById("legacy")?.click()}>
+          {icon("cal")}导入旧版日程
+        </button>
         <button onClick={() => theme(!dark)}>
           {icon("sun")}
           {dark ? "浅" : "深"}色模式
@@ -348,12 +521,12 @@ function App() {
           className="muted"
           onClick={() =>
             run(async () => {
-              await api("quit", {});
-              close(true);
+              await api("logout", {});
+              logout();
             })
           }
         >
-          {icon("x")}退出 Dayleaf
+          {icon("x")}退出登录
         </button>
       </aside>
       <main>
@@ -574,8 +747,8 @@ function App() {
             </>
           ) : (
             <p className="help">
-              尚未配置 DeepSeek。请先退出 Dayleaf，在终端设置 DEEPSEEK_API_KEY
-              后从同一终端启动。详见 README。手动录入可离线使用。
+              请在服务器的 .env 中配置 DEEPSEEK_API_KEY，然后重新运行 sh
+              start.sh。
             </p>
           )}
         </dialog>
@@ -583,4 +756,4 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("app")!).render(<App />);
+createRoot(document.getElementById("app")!).render(<Session />);
