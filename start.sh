@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+if [ "$(uname)" = Darwin ] && [ "${1:-}" != "--server" ]; then
+  sh build-mac.sh
+  open build/Dayleaf.app
+  exit 0
+fi
 docker info >/dev/null || { echo "请先启动 Docker Desktop"; exit 1; }
 umask 077
 if [ ! -f .env ]; then
@@ -13,7 +18,3 @@ grep '^INVITE_CODE=' .env
 site=$(sed -n 's/^PUBLIC_ORIGIN=//p' .env)
 site=${PUBLIC_ORIGIN:-${site:-http://127.0.0.1:17363}}
 echo "$site"
-if [ "$(uname)" = Darwin ]; then
-  sh build-mac.sh
-  open build/Dayleaf.app
-fi
