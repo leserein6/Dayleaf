@@ -4,7 +4,13 @@ native-mac 分支使用 SwiftUI 和 AppKit 渲染界面。Swift 客户端通过 
 
 ## 首次在 Mac 运行
 
-需要 macOS 14 或更新系统、支持 macOS 14 SDK 的 Apple 命令行开发工具和已启动的 Docker Desktop。先在终端运行 xcrun --find swiftc。如果提示缺失，运行 xcode-select --install 并等安装完成。
+客户端最低系统版本为 macOS 13.0，包括 Ventura 13.7.8。源码构建需要带 macOS 13 或更新 SDK 的 Apple 命令行开发工具。先在终端运行 xcrun --find swiftc。如果提示缺失，运行 xcode-select --install 并等安装完成。
+
+**Ventura 用户先确认后端运行位置。** [Docker Desktop 官方版本说明](https://docs.docker.com/desktop/release-notes/)已结束 macOS 13 支持。以下三条路径任选其一。
+
+- 已有运行中的本机服务，直接使用下方“已有 Dayleaf 数据”中的两行命令，只编译、打开客户端。
+- 已有远程服务，使用相同的客户端命令，在登录页填写自己的 HTTPS 根地址。Mac 不需要 Docker。可以在受支持的 Linux 主机上运行 sh start.sh 部署后端，再配置 HTTPS 反向代理。
+- Mac 已有可正常工作的 Docker Desktop，运行 docker info 确认引擎可用。全新部署可继续下面的步骤。不要为了启动客户端而安装不受支持的旧版 Docker Desktop。
 
 解压源码，在包含 start.sh 的目录打开终端，运行以下命令。
 
@@ -60,7 +66,7 @@ open build/Dayleaf.app
 
 ## 开发
 
-Dayleaf.swift 定义应用生命周期、会话、任务数据与服务调用，PlannerViews.swift 定义 SwiftUI 窗口和编辑器。build-mac.sh 使用系统 SDK 编译当前芯片架构的应用。main.go 只提供 /health 和 /api/ 路由，auth.go 负责账号与会话，tasks.go 包含任务规则，mysql.go 实现持久化，planner.go 调用 DeepSeek。Docker 仅运行 Go 和 MySQL。
+Dayleaf.swift 定义应用生命周期、会话、任务数据与服务调用，PlannerViews.swift 定义 SwiftUI 窗口和编辑器。build-mac.sh 使用系统 SDK 编译 arm64 和 x86_64 两个架构，核对最低版本并合并为通用应用。main.go 只提供 /health 和 /api/ 路由，auth.go 负责账号与会话，tasks.go 包含任务规则，mysql.go 实现持久化，planner.go 调用 DeepSeek。Docker 仅运行 Go 和 MySQL。
 
 验证后端使用 Go 1.25，执行 go test ./... 和 go vet ./...。在独立测试库中配置 DB_ADDR、DB_PASSWORD 后用 DAYLEAF_TEST=1 go test -count=1 ./... 跑 MySQL 集成测试。
 
