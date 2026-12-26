@@ -38,6 +38,7 @@ struct RootView: View {
                 .sheet(item: $p.draft) { item in Editor(item: item) }
                 .sheet(isPresented: $p.prompting) { PromptView() }
                 .task {
+                    guard !p.onDevice else { return }
                     while !Task.isCancelled {
                         do { try await Task.sleep(for: .seconds(15)) } catch { break }
                         if !p.busy { await p.refresh() }
@@ -74,20 +75,29 @@ private struct LoginView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Label("Dayleaf", systemImage: "calendar").font(.system(size: 28, weight: .bold, design: .serif))
                 Text(register ? "创建账号" : "登录日序").font(.title2.bold())
+                Picker("存储位置",selection:$p.onDevice) {
+                    Text("本机 SQLite").tag(true)
+                    Text("服务器").tag(false)
+                }.pickerStyle(.segmented).labelsHidden()
+                .onChange(of:p.onDevice) { _ in
+                    password = ""; invitation = ""; p.message = ""
+                }
+                Text(p.onDevice ? "数据只保存在这台 Mac，首次使用请创建本机账号。" : "使用服务器账号登录。不会自动合并本机数据。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 TextField("用户名（3–32 位字母、数字或下划线）", text: $name)
                 SecureField("密码（至少 10 个字符）", text: $password)
-                if register { SecureField("启动时终端显示的邀请码", text: $invitation) }
-                DisclosureGroup("服务器地址", isExpanded: $configure) {
+                if register && !p.onDevice { SecureField("启动时终端显示的邀请码", text: $invitation) }
+                if !p.onDevice { DisclosureGroup("服务器地址", isExpanded: $configure) {
                     TextField("HTTPS 服务地址", text: $p.endpoint)
                         .padding(.top, 8)
-                }.font(.callout)
+                }.font(.callout) }
                 if !p.message.isEmpty { ErrorStrip() }
                 Button {
                     Task { await p.login(name, password: password, invite: invitation, register: register) }
                 } label: {
                     Text(p.busy ? "正在连接…" : register ? "注册并登录" : "登录").frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(name.isEmpty || password.isEmpty || (register && invitation.isEmpty))
+                    .disabled(name.isEmpty || password.isEmpty || (register && !p.onDevice && invitation.isEmpty))
                 Button(register ? "已有账号？登录" : "首次使用？创建账号") {
                     register.toggle(); p.message = ""
                 }.buttonStyle(.plain).foregroundStyle(.secondary)
@@ -106,7 +116,7 @@ private struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             Label("Dayleaf", systemImage: "calendar").font(.system(size: 22, weight: .bold, design: .serif))
-            Text(p.account?.Name ?? "").foregroundStyle(.secondary)
+            Text((p.account?.Name ?? "") + (p.onDevice ? " · 本机" : " · 服务器")).foregroundStyle(.secondary)
             Divider()
             Button { p.mode = .month } label: { Label("日历", systemImage: "calendar") }
             Button { p.date = Date(); p.mode = .day } label: { Label("今天", systemImage: "sun.max") }
@@ -399,7 +409,7 @@ private struct PromptView: View {
                 Text("只发送输入内容、日期和解析规则。请核对草稿后再保存。").foregroundStyle(.secondary)
                 TextField("明天晚上七点读 Go 源码",text:$text,axis:.vertical).lineLimit(3...6)
             } else {
-                Text("服务端尚未配置 DEEPSEEK_API_KEY。请在 .env 中配置并重启服务。")
+                Text(p.onDevice ? "本机未配置 DEEPSEEK_API_KEY。请按 README 从终端启动应用。" : "服务端尚未配置 DEEPSEEK_API_KEY。请在 .env 中配置并重启服务。")
             }
             if !p.message.isEmpty { ErrorStrip() }
             HStack {
