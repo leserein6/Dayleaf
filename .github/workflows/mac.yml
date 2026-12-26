@@ -1,0 +1,25 @@
+name: Dayleaf macOS
+on:
+  push:
+    branches: [native-mac]
+    paths: ['*.swift', 'build-mac.sh', '.github/workflows/mac.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and check local signature
+        run: sh build-mac.sh
+      - name: Package
+        run: ditto -c -k --keepParent build/Dayleaf.app build/Dayleaf.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dayleaf-macOS
+          path: build/Dayleaf.zip
+          retention-days: 7
