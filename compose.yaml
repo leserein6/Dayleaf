@@ -1,0 +1,34 @@
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: dayleaf
+      MYSQL_USER: dayleaf
+      MYSQL_PASSWORD: ${DB_PASSWORD:?run sh start.sh first}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - dayleaf-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u dayleaf dayleaf -e "SELECT 1"']
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:17363:8080"
+    environment:
+      DB_ADDR: db:3306
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?run sh start.sh first}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:17363}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-flash}
+      INVITE_CODE: ${INVITE_CODE:?run sh start.sh first}
+volumes:
+  dayleaf-db:
