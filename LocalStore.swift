@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SQLite3
 import CommonCrypto
@@ -45,6 +46,7 @@ actor LocalStore {
                   version INTEGER NOT NULL DEFAULT 1)
                 """)
             try execute("CREATE INDEX IF NOT EXISTS by_day ON tasks(owner,day,clock)")
+            try execute("CREATE TABLE IF NOT EXISTS mcp_grants(owner INTEGER PRIMARY KEY REFERENCES accounts(id), digest TEXT UNIQUE NOT NULL, scope INTEGER NOT NULL CHECK(scope BETWEEN 1 AND 3))")
         } catch {
             sqlite3_close(connection); db = nil; throw error
         }
@@ -255,3 +257,47 @@ enum LocalAI {
     }
 }
 #endif
+
+// One revocable capability per local account. Never persist the bearer token here.
+extension LocalStore {
+    private static func digest(_ token: String) -> String {
+        Data(SHA256.hash(data: Data(token.utf8))).base64EncodedString()
+    }
+
+    func grantMCP(scope: Int) throws -> String {
+        let uid = try user()
+        if scope == 0 {
+            try execute("DELETE FROM mcp_grants WHERE owner=?", [uid])
+            return ""
+        }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard (1...3).contains(scope), SecRandomCopyBytes(kSecRandomDefault, 32, &bytes) == errSecSuccess
+        else { throw storageError }
+        let token = Data(bytes).base64EncodedString()
+        try execute("INSERT INTO mcp_grants(owner,digest,scope) VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET digest=excluded.digest,scope=excluded.scope",
+                    [uid, Self.digest(token), String(scope)])
+        return token
+    }
+
+    // Dedicated MCP connection. Authorize and operate inside one transaction, without suspension.
+    func withGrant<T>(_ token: String, minimum: Int, _ body: (isolated LocalStore, Int) throws -> T) throws -> T {
+        let denied = Failure(message: "请在 Dayleaf 中检查 MCP 授权和操作权限。")
+        guard owner == nil, token.utf8.count == 44 else { throw denied }
+        try open()
+        try execute(minimum > 1 ? "BEGIN IMMEDIATE" : "BEGIN")
+        defer { owner = nil }
+        do {
+            guard let row = try query("SELECT owner,scope FROM mcp_grants WHERE digest=?", [Self.digest(token)]).first,
+                  let uid = Int64(row[0]), let scope = Int(row[1]), scope >= minimum else { throw denied }
+            owner = uid
+            let result = try body(self, scope)
+            try execute("COMMIT")
+            return result
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    func insertedID() -> Int64 { sqlite3_last_insert_rowid(db) }
+}
