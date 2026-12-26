@@ -1,10 +1,8 @@
 package main
 
 import (
-	"embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -14,9 +12,6 @@ import (
 	"sync"
 	"time"
 )
-
-//go:embed build/app.js build/app.css
-var assets embed.FS
 
 func response(w http.ResponseWriter, e error) {
 	switch {
@@ -32,11 +27,13 @@ func response(w http.ResponseWriter, e error) {
 }
 func routes(a Auth, s TaskService, p Planner, origin string) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, `<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dayleaf 日序</title><link rel="stylesheet" href="/build/app.css"><div id="app"></div><script src="/build/app.js"></script></html>`)
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		if a.DB.PingContext(r.Context()) != nil {
+			w.WriteHeader(503)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.Handle("GET /build/", http.FileServer(http.FS(assets)))
 	// Limit expensive authentication and model calls across this personal instance.
 	var mu sync.Mutex
 	last := time.Now()
