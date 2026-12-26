@@ -309,7 +309,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
-#if !STORE_TEST && !MCP_SERVER
+#if !STORE_TEST && !MCP_SERVER && !MCP_CHECK
 @main struct DayleafApp: App {
     @StateObject private var planner = Planner()
     @AppStorage("appearance") private var appearance = 0
