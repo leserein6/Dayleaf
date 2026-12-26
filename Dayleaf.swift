@@ -253,6 +253,38 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             draft = proposal
         }
     }
+    func manageMCP() async {
+        guard onDevice, let current = account else { return }
+        let prompt = NSAlert()
+        prompt.messageText = "MCP 授权 · " + current.Name
+        prompt.informativeText = "选择本机客户端权限。生成配置会替换之前的授权，退出账号后仍有效。配置文件含密钥，请勿分享。"
+        let access = NSPopUpButton(frame: NSRect(x:0, y:0, width:260, height:28))
+        access.addItems(withTitles:["仅查询","查询、新增和修改","读写并允许永久删除"])
+        prompt.accessoryView = access
+        for title in ["生成配置","取消","撤销授权"] { prompt.addButton(withTitle:title) }
+        let choice = prompt.runModal()
+        guard choice == .alertFirstButtonReturn || choice == .alertThirdButtonReturn else { return }
+        let level = choice == .alertThirdButtonReturn ? 0 : access.indexOfSelectedItem + 1
+        await perform {
+            let token = try await store.grantMCP(scope:level)
+            if level == 0 {
+                let notice = NSAlert()
+                notice.messageText = "已撤销该账号的 MCP 授权"
+                notice.runModal()
+                return
+            }
+            let path = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/dayleaf-mcp").path
+            let entry: [String:Any] = ["command":path, "env":["DAYLEAF_MCP_TOKEN":token]]
+            let data = try JSONSerialization.data(withJSONObject:["mcpServers":["dayleaf":entry]], options:[.prettyPrinted,.withoutEscapingSlashes])
+            let fm = FileManager.default
+            let folder = fm.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Dayleaf/Local")
+            let file = folder.appendingPathComponent("dayleaf-mcp-\(current.ID).json")
+            try data.write(to:file,options:.atomic)
+            try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        }
+    }
+
     func importFile() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
@@ -277,7 +309,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
-#if !STORE_TEST
+#if !STORE_TEST && !MCP_SERVER
 @main struct DayleafApp: App {
     @StateObject private var planner = Planner()
     @AppStorage("appearance") private var appearance = 0
@@ -296,6 +328,8 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             CommandGroup(replacing: .newItem) {
                 Button("新建任务") { planner.create(planner.date) }
                     .keyboardShortcut("n").disabled(planner.account == nil || planner.draft != nil || planner.prompting)
+                Button("MCP 授权…") { Task { await planner.manageMCP() } }
+                    .disabled(!planner.onDevice || planner.account == nil || planner.busy)
                 Button("刷新日程") { Task { await planner.refresh() } }
                     .keyboardShortcut("r").disabled(planner.account == nil)
             }
