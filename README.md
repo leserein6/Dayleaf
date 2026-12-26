@@ -1,67 +1,67 @@
-# Dayleaf · 日序
+# Dayleaf · 日序｜macOS 原生版
 
-个人日历、每日待办与任务看板。此分支使用账号登录，共用一个 MySQL 实例。Go 服务向浏览器提供 React 界面和同源 API。旧版 Mac 应用继续使用自己的 SQLite 文件。
+native-mac 分支使用 SwiftUI 和 AppKit 渲染界面。Swift 客户端通过 URLSession 访问 Go API，服务端连接 MySQL 8.4。本分支的 Go 服务不提供网页。客户端没有 WebView，也不需要 Node.js。
 
-## Mac 上启动
+## 首次在 Mac 运行
 
-安装并启动 Docker Desktop，等引擎就绪。下载整套项目并解压，在包含 start.sh 的目录打开终端。如果使用 Git，可以在空目录执行以下命令。
+需要 macOS 14 或更新系统、支持 macOS 14 SDK 的 Apple 命令行开发工具和已启动的 Docker Desktop。先在终端运行 xcrun --find swiftc。如果提示缺失，运行 xcode-select --install 并等安装完成。
+
+解压源码，在包含 start.sh 的目录打开终端，运行以下命令。
 
 ```sh
-git clone --branch fullstack --single-branch https://github.com/leserein6/Dayleaf.git Dayleaf-Fullstack
-cd Dayleaf-Fullstack
 sh start.sh
 ```
 
-如果已经解压到项目目录，只执行最后一行。首次构建需要联网拉取镜像和依赖，不需要另装 MySQL、Node 或 Go。脚本在本机生成 .env，启动数据库和应用，打印邀请码并打开 http://127.0.0.1:17363 。首次选择“创建账号”，输入用户名、密码和终端显示的邀请码。请保管密码，目前没有邮件找回。之后直接登录。
-
-- 重新启动用 sh start.sh，停止用 docker compose stop，查看服务用 docker compose ps 和 docker compose logs app。
-- 密钥和邀请码只放在本机 .env，请备份并避免分享。不要把 .env 提交到仓库。数据库初始化后不要直接改 DB_PASSWORD，已有数据库账号的密码不会随配置自动更新。
-- MySQL 数据放在 Compose 命名卷 dayleaf-db，卷名前缀取决于项目目录。更换目录可能创建新卷。请勿删除卷。数据库仅在容器网络提供服务。
-- 备份到项目外的私有目录可执行下方命令，每次生成新文件。
+也可以通过 Git 获取本分支。
 
 ```sh
-(umask 077; docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump --no-tablespaces --single-transaction -u dayleaf dayleaf' > "$HOME/dayleaf-$(date +%Y%m%d-%H%M%S).sql")
+git clone --branch native-mac --single-branch https://github.com/leserein6/Dayleaf.git Dayleaf-Native
+cd Dayleaf-Native
+sh start.sh
 ```
 
-## 从单机版导入日程
+第一次需要网络下载镜像及依赖。脚本在项目目录创建私有 .env，启动数据库和 Go 服务，打印 INVITE_CODE，然后在本机编译、临时签名并打开 build/Dayleaf.app。首次使用点击“创建账号”，填写终端显示的邀请码。密码要求 10–72 字节。没有邮件找回，请妥善保管。
 
-先退出旧应用，备份 ~/Library/Application Support/Dayleaf 目录。登录新版，确认左侧显示的是目标账号。以下命令用 Mac 的 sqlite3 只读导出旧任务，不修改旧数据库。
+- 常用启动方式为双击 build/Dayleaf.app。需先确保 Docker 服务运行，若之前已停止，先在项目目录运行 docker compose start。
+- 可把应用复制到“应用程序”。新版编译后需重新复制。程序不保存密码，完全退出后需要重新登录。菜单栏图标仍在时应用还在运行。
+- 使用 Command + N 新建，Command + R 刷新。月历双击日期新建，拖动任务可改期，日视图拖到具体整点，拖到看板列可改状态。侧栏可以切换外观和分类。
+- 退出登录仅撤销当前设备会话。退出客户端不停止数据库。在项目目录运行 docker compose stop 停止后台。在项目目录运行 docker compose ps 或 docker compose logs app 排查连接错误。
+- 本地签名不等于 Apple 开发者签名或公证。不建议关闭系统安全保护。优先在自己的 Mac 从源码编译。
+
+## 已有 Dayleaf 数据
+
+**若此前已经运行 fullstack 并创建了账号，直接复用该服务。** 先确认旧版服务正在运行，只在新目录执行以下两行，不要再启第二套数据库。
+
+```sh
+sh build-mac.sh
+open build/Dayleaf.app
+```
+
+默认连接 http://127.0.0.1:17363 。可在登录页展开“服务器地址”指定自己信任的 HTTPS 根地址，需与服务端 PUBLIC_ORIGIN 完全一致。不要输入陌生服务器地址。使用原账号登录即可。两个目录默认会产生两个独立的 Docker 数据卷，同一端口也不能同时绑定两次。
+
+如果此前使用最早的单机 SQLite 版本，先退出旧应用并备份 ~/Library/Application Support/Dayleaf 目录，再从终端执行以下只读导出。
 
 ```sh
 (umask 077; set -C; sqlite3 -readonly -json "$HOME/Library/Application Support/Dayleaf/tasks.sqlite" 'SELECT title AS Title,date AS Date,time AS Time,category AS Category,status AS Status FROM tasks ORDER BY id' > "$HOME/Dayleaf-legacy.json")
 ```
 
-选择侧栏“导入旧版日程”，选取个人主目录中的 Dayleaf-legacy.json，核对账号和数量后确认。每个账号只能成功导入一次，最多一万条、8 MB。导入追加到现有记录，不做内容去重。旧版无数据时无需导入。导出文件包含个人日程，请妥善保管。早期网页原型的浏览器存储不在此迁移范围。
+确认已登录目标账号，左侧点“导入旧版日程”，选个人主目录的 Dayleaf-legacy.json。核对数量再确认。每个账号只能成功导入一次，最多一万条、8 MB。导入会追加任务，导出的 JSON 包含个人日程，妥善保管。最初网页原型的浏览器数据不包括在内。
 
-## 手机与电脑同步
+## 服务配置
 
-两台设备需访问同一服务，登录同一个账号。切回页面和每 15 秒刷新一次。编辑时保留记录版本，如果其他设备先改了，关闭编辑框，刷新后重新编辑。任务按日期和当地钟表时间展示，不转换时区。
-
-默认只有本机可访问。要在自己的设备之间使用，可以通过 [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) 在个人私网建立 HTTPS 入口。需要先在 Mac 和手机登录同一私网，并在 Mac 启用 Tailscale CLI。确保私网访问权限只覆盖预期设备。
-
-1. Mac 上运行 tailscale serve --bg http://127.0.0.1:17363 ，按提示启用 HTTPS。
-2. 把输出的 HTTPS 根地址写入 .env 的 PUBLIC_ORIGIN，例如 PUBLIC_ORIGIN=https://mac.example.ts.net ，不要带末尾斜杠。
-3. 再运行 sh start.sh。此后手机与电脑都用这个 HTTPS 地址访问。Mac 必须保持开机、联网且服务运行。不要把数据库端口暴露到公网。
-
-也可以使用自己的 HTTPS 反向代理，将根路径转发到 127.0.0.1:17363，保留浏览器 Origin 请求头并配置对应的 PUBLIC_ORIGIN。当前版本适合个人和受邀用户使用，未做公网生产验收。
-
-## DeepSeek
-
-可选。填写 .env 的 DEEPSEEK_API_KEY 后运行 sh start.sh，可用 DEEPSEEK_MODEL 覆盖默认模型 deepseek-v4-flash。所有受邀账号共用服务端 API 额度。点击“解析为草稿”时发送输入文字、服务端日期和解析规则，确认保存前不会写入任务。默认服务端时区为 Asia/Shanghai。没有密钥时可以正常管理日程。
-
-## 开发与验证
-
-采用单个 Go 模块，按职责分文件。main.go 装配 HTTP 路由，auth.go 处理 bcrypt 密码校验、JWT Cookie 和可撤销会话。tasks.go 包含任务规则、应用服务和仓储接口，mysql.go 实现按用户隔离的持久化和事务导入，planner.go 实现 DeepSeek 适配。main.tsx 与 style.css 是前端入口。数据库启动时创建缺失的表，未来表结构变更需增加迁移脚本。
-
-使用 Go 1.25、Node 22 和 MySQL 8.4。前端资源须先构建，Go 会将它们嵌入可执行文件。
+- 默认仅本机访问。MySQL 保存任务、用户与会话，数据在 Compose 命名卷 dayleaf-db。保留项目目录和 .env，不要删除卷，也不要直接更改已有库的 DB_PASSWORD。
+- 使用自己的 HTTPS 反向代理时，转发至本机 17363 端口，保留 Origin 请求头。在 .env 中配置 PUBLIC_ORIGIN 为 HTTPS 根地址，不带末尾斜杠。重启服务后在各客户端输入同一根地址。每 15 秒以及窗口重新激活时刷新，过期写入返回冲突。
+- 可选 DeepSeek。在服务端 .env 写入 DEEPSEEK_API_KEY 后运行 docker compose up -d。在客户端刷新，点“DeepSeek 录入”。解析只发送输入、日期及解析规则，用户核对后保存。按模型用量计费，所有受邀账号共用服务端密钥。
+- 备份数据库可以使用下方命令。备份位于用户主目录，含私密数据。
 
 ```sh
-npm ci
-npm run build
-go test ./...
-go vet ./...
+(umask 077; docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump --no-tablespaces --single-transaction -u dayleaf dayleaf' > "$HOME/dayleaf-$(date +%Y%m%d-%H%M%S).sql")
 ```
 
-在独立测试数据库创建 dayleaf 库及同名用户，授予该库权限。设置 DB_ADDR 和 DB_PASSWORD 后执行 DAYLEAF_TEST=1 go test -count=1 -v ./... 运行 MySQL 集成测试。测试创建临时账号并在结束时清理，勿指向日常使用的库。模拟 DeepSeek 测试无需 API Key。
+## 开发
 
-会话有效期 7 天，退出只撤销当前设备会话。服务器实例每分钟最多接受 20 次登录或注册尝试、10 次 AI 解析请求。未提供离线写入、系统通知、自动重复任务或多人共享日历。
+Dayleaf.swift 定义应用生命周期、会话、任务数据与服务调用，PlannerViews.swift 定义 SwiftUI 窗口和编辑器。build-mac.sh 使用系统 SDK 编译当前芯片架构的应用。main.go 只提供 /health 和 /api/ 路由，auth.go 负责账号与会话，tasks.go 包含任务规则，mysql.go 实现持久化，planner.go 调用 DeepSeek。Docker 仅运行 Go 和 MySQL。
+
+验证后端使用 Go 1.25，执行 go test ./... 和 go vet ./...。在独立测试库中配置 DB_ADDR、DB_PASSWORD 后用 DAYLEAF_TEST=1 go test -count=1 ./... 跑 MySQL 集成测试。
+
+一项任务仍对应一个日期和可选时间。本版暂不含多段排期、重复提醒、离线写入和 iOS 客户端。
