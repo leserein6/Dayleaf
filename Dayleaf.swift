@@ -67,6 +67,8 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
 }
 
 @MainActor final class Planner: ObservableObject {
+    private let store = LocalStore()
+    @Published var onDevice = UserDefaults.standard.object(forKey:"onDevice") as? Bool ?? true
     static let local = "http://127.0.0.1:17363"
     @Published var endpoint = UserDefaults.standard.string(forKey: "endpoint") ?? Planner.local
     @Published var account: Account?
@@ -143,11 +145,18 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         defer { busy = false }
         do { try await operation() }
         catch is CancellationError {}
-        catch let e as URLError { message = "无法连接服务，请检查 Docker 和服务地址。\(e.localizedDescription)" }
+        catch let e as URLError { message = "网络请求失败，请检查服务地址和网络。\(e.localizedDescription)" }
         catch { message = error.localizedDescription }
     }
     func login(_ name: String, password: String, invite: String, register: Bool) async {
         await perform {
+            if onDevice {
+                reset()
+                account = try await store.login(name, password:password, register:register)
+                UserDefaults.standard.set(true, forKey:"onDevice")
+                await refresh()
+                return
+            }
             let site = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             guard let u = URLComponents(string: site), u.host?.isEmpty == false,
@@ -161,6 +170,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             let result = try await request(register ? "register" : "login", "POST", payload)
             account = try JSONDecoder().decode(Account.self, from: result)
             UserDefaults.standard.set(site, forKey: "endpoint")
+            UserDefaults.standard.set(false, forKey:"onDevice")
             await refresh()
         }
     }
@@ -169,28 +179,46 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         latest += 1
         let index = latest, stamp = generation
         do {
+            if onDevice {
+                let rows = try await store.list()
+                guard index == latest, generation == stamp else { return }
+                items = rows; hasAI = !LocalAI.key.isEmpty; offline = false
+                return
+            }
             let result = try await request("tasks")
             let data = try JSONDecoder().decode(Snapshot.self, from: result)
             guard index == latest, generation == stamp else { return }
             items = data.tasks; hasAI = data.ai; offline = false
         } catch {
             if account == nil { message = "请重新登录。" }
-            else if stamp == generation && index == latest { offline = true }
+            else if stamp == generation && index == latest {
+                if onDevice { message = error.localizedDescription } else { offline = true }
+            }
         }
     }
     func logout() async {
         guard !busy else { return }
         busy = true
+        if onDevice {
+            await store.logout()
+            reset()
+            busy = false
+            return
+        }
         do { _ = try await request("logout", "POST", Data("{}".utf8)); reset() }
         catch { reset(); message = "已清除本机登录。服务器未确认撤销会话。" }
         busy = false
     }
     func save(_ item: Item, delete: Bool = false) async {
         await perform {
-            if delete {
+            if onDevice {
+                try await store.save(item,delete:delete)
+            } else if delete {
                 _ = try await request("tasks/\(item.ID)?version=\(item.Version)", "DELETE")
             } else {
                 _ = try await request("tasks", "POST", JSONEncoder().encode(item))
+            }
+            if !delete {
                 if let d = Dates.day.date(from: item.Date) { date = d }
                 if category != item.Category { category = -1 }
             }
@@ -210,6 +238,12 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
     func parse(_ prompt: String) async {
         await perform {
+            if onDevice {
+                let proposal = try await LocalAI.parse(prompt)
+                prompting = false
+                draft = proposal
+                return
+            }
             let data = try await request("parse", "POST", JSONEncoder().encode(prompt))
             let proposal = try JSONDecoder().decode(Item.self, from: data)
             guard proposal.ID == 0, (0...3).contains(proposal.Category), (0...2).contains(proposal.Status) else {
@@ -234,7 +268,8 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             Task {
                 await perform {
-                    _ = try await request("import", "POST", data)
+                    if onDevice { try await store.importData(data) }
+                    else { _ = try await request("import", "POST", data) }
                     await refresh()
                 }
             }
@@ -242,6 +277,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+#if !STORE_TEST
 @main struct DayleafApp: App {
     @StateObject private var planner = Planner()
     @AppStorage("appearance") private var appearance = 0
@@ -269,6 +305,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }
     }
 }
+#endif
 struct QuickMenu: View {
     @EnvironmentObject var planner: Planner
     @Environment(\.openWindow) var openWindow
