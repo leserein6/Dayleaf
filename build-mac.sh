@@ -6,8 +6,12 @@ xcrun --find swiftc >/dev/null || { echo "请安装 Xcode 命令行工具"; exit
 app=build/Dayleaf.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 sdk=$(xcrun --sdk macosx --show-sdk-path)
+if [ "${CI:-}" = true ] || [ "${DAYLEAF_TEST:-}" = 1 ]; then
+  xcrun swiftc -swift-version 5 -parse-as-library -D STORE_TEST -sdk "$sdk" Dayleaf.swift PlannerViews.swift LocalStore.swift -o build/StoreCheck
+  ./build/StoreCheck
+fi
 for arch in arm64 x86_64; do
-  xcrun swiftc -swift-version 5 -parse-as-library -target "$arch-apple-macosx13.0" -sdk "$sdk" -O Dayleaf.swift PlannerViews.swift -o "build/Dayleaf-$arch"
+  xcrun swiftc -swift-version 5 -parse-as-library -target "$arch-apple-macosx13.0" -sdk "$sdk" -O Dayleaf.swift PlannerViews.swift LocalStore.swift -o "build/Dayleaf-$arch"
   xcrun otool -l "build/Dayleaf-$arch" | grep -E 'minos 13[.]0([.]0)?$'
 done
 xcrun lipo -create build/Dayleaf-arm64 build/Dayleaf-x86_64 -output "$app/Contents/MacOS/Dayleaf"
@@ -21,8 +25,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Dayleaf</string>
 <key>CFBundleIdentifier</key><string>io.github.leserein6.dayleaf.native</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>2.1</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>2.2</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
